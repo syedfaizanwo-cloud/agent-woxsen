@@ -89,3 +89,38 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.call("finance","finance.summary").status_code,503)
         with self.db.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT count(*) FROM gateway_calls")).scalar_one(),0)
+
+    def test_business_workflows(self):
+        cases = [
+            ("email", "email-invoice-review", ["ALLOW", "ALLOW"], "completed"),
+            ("email", "email-flagged-attachment", ["ALLOW", "ALLOW", "BLOCK"], "blocked"),
+            ("finance", "finance-summary", ["ALLOW"], "completed"),
+            ("finance", "finance-export-review", ["REQUIRE_APPROVAL"], "awaiting_review"),
+            ("database", "database-invoice-count", ["ALLOW"], "completed"),
+        ]
+        for role, task, expected, status in cases:
+            with self.subTest(task=task):
+                response = self.client.post("/workflows/" + task, headers=self.headers(role))
+                self.assertEqual(response.status_code, 200)
+                run = response.json()
+                self.assertEqual(run["status"], status)
+                self.assertEqual([step["decision"] for step in run["steps"]], expected)
+                for step in run["steps"]:
+                    saved = self.client.get("/gateway/calls/" + step["id"],
+                                            headers=self.headers("operator")).json()
+                    self.assertEqual(saved, step)
+                    self.assertEqual(step["agent"], role)
+                    self.assertEqual(step["tool_executions"], int(step["decision"] == "ALLOW"))
+                if task == "email-flagged-attachment":
+                    self.assertEqual(run["steps"][-1]["action"], "finance.export")
+                if status == "awaiting_review":
+                    reviewed = self.review(run["steps"][-1]["id"]).json()
+                    self.assertEqual(reviewed["tool_executions"], 1)
+
+    def test_workflow_requires_correct_identity(self):
+        path = "/workflows/email-flagged-attachment"
+        self.assertEqual(self.client.post(path).status_code, 401)
+        for role in ("finance", "database", "operator"):
+            self.assertEqual(self.client.post(path, headers=self.headers(role)).status_code, 403)
+        with self.db.connect() as conn:
+            self.assertEqual(conn.execute(text("SELECT count(*) FROM gateway_calls")).scalar_one(), 0)

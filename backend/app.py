@@ -1,4 +1,5 @@
 from fastapi.responses import JSONResponse
+from business_agents import router as workflow_router
 from gateway import router
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import select
@@ -35,6 +36,7 @@ def registry():
 
 
 app.include_router(router)
+app.include_router(workflow_router)
 
 
 @app.exception_handler(SQLAlchemyError)

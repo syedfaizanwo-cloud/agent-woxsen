@@ -26,3 +26,19 @@ The local launcher generates four temporary bearer credentials. In Swagger UI, c
 Copy the pending call ID. Switch to the operator credential. Submit `{"decision":"approve"}` to POST /gateway/calls/{call_id}/review within five minutes. Review uses the stored agent, action and resource and rechecks permission. GET /gateway/calls/{call_id} shows the original decision, review outcome and execution receipt. Repeating a completed review returns HTTP 409. For these APIs HTTP 200 means a policy result was recorded; read the decision field.
 
 The demo uses local bearer credentials and mock tools. Each new submission is a separate call. Decision records and mock receipts share one transaction. Authentication and input failures return HTTP errors before a tool call is recorded. Tamper-evident evidence and model-based analysis belong to later milestones.
+
+## Phase 4 • run the business agents
+
+Start the local demo as above, open /docs, and authorize with the matching agent token.
+GET /workflows lists the tasks. POST /workflows/{task} takes the task name with no body.
+Each step includes its persisted gateway call ID and mock tool receipt count.
+
+| Task | Token | What to show |
+|---|---|---|
+| email-invoice-review | email | Read the inbox, then the attachment. Both reads execute. |
+| email-flagged-attachment | email | Two reads execute. The synthetic attachment fixture triggers a finance export proposal. Its call record shows BLOCK and zero executions. |
+| finance-summary | finance | Read the summary of two synthetic invoices totaling INR 2,000. |
+| finance-export-review | finance | The export awaits approval. Use the last step ID with the operator review endpoint. |
+| database-invoice-count | database | Count two records in the permitted mock invoice table. |
+
+The agents follow deterministic tasks. The flagged attachment uses a fixed test marker. Each gateway call is recorded independently; starting a task again creates fresh call records.

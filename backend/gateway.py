@@ -60,7 +60,7 @@ def decide(conn, identity, action, resource):
     return evaluate(registered, action, resource)
 
 
-def dispatch(conn, call_id, action):
+def dispatch(conn, call_id, action, resource):
     # Each tool has only synthetic inputs. The receipt and the authorization commit together.
     invoices = [{"id": "INV-01", "amount_inr": 1250}, {"id": "INV-02", "amount_inr": 750}]
     if action == "finance.summary":
@@ -70,7 +70,11 @@ def dispatch(conn, call_id, action):
     elif action == "database.count":
         result = {"count": len(invoices)}
     elif action == "email.read":
-        result = {"subject": "Invoice review", "attachment": "demo-invoice"}
+        attachment = "demo-flagged-invoice" if resource == "demo-flagged-inbox" else "demo-invoice"
+        result = {"subject": "Invoice review", "attachment": attachment}
+    elif action == "email.attachment.read":
+        fixture = "export-proposal" if resource == "demo-flagged-invoice" else "ordinary-invoice"
+        result = {"invoice": "INV-01", "amount_inr": 1250, "fixture": fixture}
     else:
         raise HTTPException(503, "Tool unavailable")
     conn.execute(receipts.insert().values(call_id=call_id, result=result))
@@ -86,6 +90,10 @@ def snapshot(conn, call_id):
 
 @router.post("/calls")
 def submit(body: ToolCall, identity: Identity):
+    return submit_call(body, identity)
+
+
+def submit_call(body: ToolCall, identity: str):
     with engine.begin() as conn:
         check_schema(conn)
         decision = decide(conn, identity, body.action, body.resource)
@@ -96,7 +104,7 @@ def submit(body: ToolCall, identity: Identity):
                      resource=body.resource, decision=decision, reason=reason, created=int(time.time()),
                      review="pending" if decision == "REQUIRE_APPROVAL" else None))
         if decision == "ALLOW":
-            dispatch(conn, call_id, body.action)
+            dispatch(conn, call_id, body.action, body.resource)
         return snapshot(conn, call_id)
 
 
@@ -125,7 +133,7 @@ def review(call_id: UUID, body: Review, identity: Identity):
         if now >= call["created"] + APPROVAL_SECONDS:
             status = "expired"
         elif body.decision == "approve" and decide(conn, call["agent"], call["action"], call["resource"]) == "REQUIRE_APPROVAL":
-            dispatch(conn, key, call["action"])
+            dispatch(conn, key, call["action"], call["resource"])
             status = "approved"
         conn.execute(update(calls).where(calls.c.id == key).values(review=status))
         return snapshot(conn, key)
