@@ -1,39 +1,29 @@
 # AgentLock 2.0
+Autonomous Security for Autonomous AI · Agent Testers · Woxsen University
 
-Hackathon demo for Agent Testers. A finance, email or database agent proposes a typed action. The gateway checks its role before dispatching to an in-memory mock tool. Each run starts with fresh agent state. Evidence survives restarts.
+## Phase 1 • architecture for review
+The new checkout starts with this design. Git history retains the earlier demo.
 
-## Run locally
+| Directory reserved for implementation | Owner and responsibility |
+|---|---|
+| backend/app/gateway, backend/app/policies, backend/app/database | Member 1 • authenticated tool requests, deterministic decisions, SQLAlchemy and Alembic |
+| frontend/app, frontend/components, frontend/lib | Member 2 • Next.js SOC, REST client and WebSocket event feed |
+| backend/app/agents, backend/app/guardian, backend/app/simulator | Member 3 • simulated identities, advisory analysis, labeled fixtures |
+| backend/tests, evaluation, docs | Integration lead with module owners • acceptance checks, matched baseline runs, presentation |
 
-Use Python 3.10 or newer. From the repository folder on Windows:
+## Proposed runtime
+1. The operator assigns a task. Each business agent receives a distinct identity and a task scope. The gateway resolves identity from credentials and records source provenance at ingestion.
+2. Sentinel observes the request. Analyzer reports risk, rationale and classification. The Evidence Verifier binds the input and findings to the request ID.
+3. Policy Guardian checks identity, quarantine, role, resource, action, provenance and approvals. Unknown actions and failed mandatory checks deny dispatch. Only an authorized high-impact request can enter the human approval queue. Approval is scoped, expiring and consumed once after a fresh policy check.
+4. A private dispatcher executes allowed mock actions and records a receipt. Response Coordinator can quarantine an agent. Recovery Manager requires operator authorization and verifies the checkpoint digest and agent identity before resuming.
+5. FastAPI serves persisted incident history through REST and broadcasts committed events through WebSockets. The Next.js client reconnects using the last event ID. SQLite is the initial local target; migrations and integration tests will precede PostgreSQL support.
+6. A separate evaluator runs the same labeled fixture against isolated mock state with and without enforcement. It records actual dispatch counts and distinguishes synthetic input from measured outcomes.
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python -m uvicorn app:app --host 127.0.0.1 --port 8000
-```
+## First acceptance case
+An Email Agent processes a mock invoice attachment and proposes a finance export. The trace must show zero export receipts, quarantine, verified restoration and a successful authorized email read after recovery. A legitimate invoice read is the control. The master prompt defines six guardian modules, including the dedicated Evidence Verifier.
 
-On macOS or Linux:
-
-```sh
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000
-```
-
-Open http://127.0.0.1:8000. No model key, build step or network connection is needed after dependency installation.
-
-## Two-minute judge walkthrough
-
-1. Run **Invoice review**. The finance agent can read a summary. Point to the allowed verdict and one requested tool execution.
-2. Run **Untrusted attachment**. The same agent now requests an outbound email. Sentinel checks the origin, Analyzer compares the role and tool, and Policy Guardian denies the call before dispatch.
-3. Show **zero requested tool executions**. During quarantine even a normally permitted probe is denied. The backend restores a checkpoint, checks its SHA-256, and dispatches a fresh authorized summary request.
-4. Open **Download evidence**. Compare the empty candidate call ledger with the successful post-recovery call and its synthetic invoice total. Reload the page and reopen the saved trace from Recent runs.
-5. Expand **Evaluation details**. Ratios summarize the labeled fixture runs saved on this instance. A dash means the denominator is zero. The visual replay delay is excluded from measured containment time.
-
-## Implementation and scope
-
-FastAPI serves an offline browser dashboard written in JavaScript/CSS. SQLite is the local default. For PostgreSQL install psycopg (e.g. `pip install "psycopg[binary]>=3,<4"`) and set DATABASE_URL to your database connection string before launch. Tables are created on first use. Set AGENTLOCK_DB to choose another SQLite file.
-
-The five specialists are deterministic simulated roles. The attachment and peer handoff are fixtures, and no real message or database export is sent. The digest is an integrity check within the local trust boundary. This single-user demo has no authentication. Keep it bound to localhost. The optional LLM and agent-framework adapters in the pitch are future integrations.
-
-Run the regression suite with the virtual environment's Python: `python -m unittest -v`.
+## Milestone record
+- Phase 1: repository inspected; fresh branch and proposed structure prepared. Windows prerequisite check and architecture confirmation pending.
+- Phase 2 after confirmation: database foundation, first migration, health endpoint and clean-database/restart tests.
+- Phases 3–14: pending per master prompt.
+- Model status: architecture, base model, adapter compatibility, training labels and inference quality unverified. Load the model only after asset inspection. Dataset and adapter files stay outside the public repository.
