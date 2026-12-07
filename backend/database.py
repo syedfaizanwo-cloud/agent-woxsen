@@ -10,7 +10,7 @@ agents = Table("agents", metadata,
 
 from sqlalchemy import BigInteger, ForeignKey, JSON, text
 
-SCHEMA = "002_gateway"
+SCHEMA = "003_guardian"
 calls = Table("gateway_calls", metadata,
               Column("id", String(36), primary_key=True),
               Column("agent", String(24), nullable=False),
@@ -28,3 +28,31 @@ receipts = Table("tool_receipts", metadata,
 
 def schema_ready(connection):
     return connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == [SCHEMA]
+
+from sqlalchemy import Float, Integer
+
+runtime = Table("guardian_runtime", metadata,
+    Column("id", String(24), primary_key=True),
+    Column("status", String(16), nullable=False),
+    Column("context", JSON, nullable=False),
+    Column("checkpoint", JSON, nullable=False),
+    Column("checkpoint_hash", String(64), nullable=False))
+ledger = Table("guardian_ledger", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=False),
+    Column("payload", JSON, nullable=False),
+    Column("previous_hash", String(64), nullable=False),
+    Column("hash", String(64), nullable=False))
+ledger_head = Table("guardian_head", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("sequence", Integer, nullable=False),
+    Column("digest", String(64), nullable=False))
+incidents = Table("guardian_incidents", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("agent", String(24), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("at", BigInteger, nullable=False),
+    Column("call_id", String(36), nullable=False),
+    Column("severity", String(16), nullable=False),
+    Column("category", String(48), nullable=False),
+    Column("containment_ms", Float, nullable=False),
+    Column("detail", String(250), nullable=False))

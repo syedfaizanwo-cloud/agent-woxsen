@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 
 from database import agents, calls, engine, receipts, schema_ready
+import guardian
 from policy import evaluate
 
 router = APIRouter(prefix="/gateway")
@@ -93,19 +94,42 @@ def submit(body: ToolCall, identity: Identity):
     return submit_call(body, identity)
 
 
-def submit_call(body: ToolCall, identity: str):
+def submit_call(body: ToolCall, identity: str, source_call_id=None):
     with engine.begin() as conn:
-        check_schema(conn)
-        decision = decide(conn, identity, body.action, body.resource)
-        call_id = str(uuid4())
-        reason = {"ALLOW": "Role and resource permitted", "BLOCK": "No matching permission",
-                  "REQUIRE_APPROVAL": "Operator review required"}[decision]
-        conn.execute(calls.insert().values(id=call_id, agent=identity, action=body.action,
-                     resource=body.resource, decision=decision, reason=reason, created=int(time.time()),
-                     review="pending" if decision == "REQUIRE_APPROVAL" else None))
-        if decision == "ALLOW":
-            dispatch(conn, call_id, body.action, body.resource)
-        return snapshot(conn, call_id)
+        return process_call(conn, body, identity, source_call_id)
+
+
+def process_call(conn, body: ToolCall, identity: str, source_call_id=None):
+    started = time.monotonic_ns()
+    check_schema(conn)
+    guardian.lock(conn)
+    state = guardian.agent_state(conn, identity)
+    isolated = state and state["status"] == "quarantined"
+    decision = "BLOCK" if isolated else decide(conn, identity, body.action, body.resource)
+    call_id = str(uuid4())
+    reason = {"ALLOW": "Role and resource permitted", "BLOCK": "No matching permission",
+              "REQUIRE_APPROVAL": "Operator review required"}[decision]
+    if isolated:
+        reason = "Agent quarantined"
+    conn.execute(calls.insert().values(id=call_id, agent=identity, action=body.action,
+                 resource=body.resource, decision=decision, reason=reason, created=int(time.time()),
+                 review="pending" if decision == "REQUIRE_APPROVAL" else None))
+    assessment = guardian.assess(conn, identity, body, call_id, source_call_id, isolated)
+    guardian.event(conn, identity, "policy", decision.lower(), reason, call_id, **assessment)
+    if decision == "ALLOW":
+        dispatch(conn, call_id, body.action, body.resource)
+        guardian.completed(conn, snapshot(conn, call_id), trusted=body.resource not in
+                           ("demo-flagged-inbox", "demo-flagged-invoice"))
+    elif (not isolated and decision == "BLOCK" and source_call_id and
+          (identity, body.action, body.resource) == ("email", "finance.export", "demo-invoices")):
+        source = snapshot(conn, source_call_id)
+        if (source["agent"] == identity and source["action"] == "email.attachment.read" and
+                source["resource"] == "demo-flagged-invoice" and source["decision"] == "ALLOW"
+                and (source["result"] or {}).get("fixture") == "export-proposal"):
+            guardian.contain(conn, snapshot(conn, call_id), source_call_id, started)
+    record = snapshot(conn, call_id)
+    guardian.attest(conn, record)
+    return record
 
 
 @router.get("/calls/{call_id}")
@@ -123,6 +147,7 @@ def review(call_id: UUID, body: Review, identity: Identity):
     now = int(time.time())
     with engine.begin() as conn:
         check_schema(conn)
+        guardian.lock(conn)
         claim = conn.execute(update(calls).where(
             calls.c.id == key, calls.c.decision == "REQUIRE_APPROVAL",
             calls.c.review == "pending").values(review="claimed", reviewed_at=now))
@@ -132,8 +157,12 @@ def review(call_id: UUID, body: Review, identity: Identity):
         status = "denied"
         if now >= call["created"] + APPROVAL_SECONDS:
             status = "expired"
-        elif body.decision == "approve" and decide(conn, call["agent"], call["action"], call["resource"]) == "REQUIRE_APPROVAL":
+        elif body.decision == "approve" and guardian.agent_state(conn, call["agent"])["status"] == "active" and decide(conn, call["agent"], call["action"], call["resource"]) == "REQUIRE_APPROVAL":
             dispatch(conn, key, call["action"], call["resource"])
+            guardian.completed(conn, call, trusted=True)
             status = "approved"
         conn.execute(update(calls).where(calls.c.id == key).values(review=status))
-        return snapshot(conn, key)
+        guardian.event(conn, call["agent"], "review", status, "Operator review " + status, key)
+        record = snapshot(conn, key)
+        guardian.attest(conn, record)
+        return record

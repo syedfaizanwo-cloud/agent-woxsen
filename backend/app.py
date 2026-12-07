@@ -42,3 +42,12 @@ app.include_router(workflow_router)
 @app.exception_handler(SQLAlchemyError)
 async def unavailable(request, exc):
     return JSONResponse(status_code=503, content={"detail": "Gateway storage unavailable"})
+
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+from soc import router as soc_router
+
+app.include_router(soc_router)
+console_dir = Path(__file__).resolve().parents[1] / "frontend" / "out"
+if console_dir.is_dir():
+    app.mount("/", StaticFiles(directory=console_dir, html=True), name="console")

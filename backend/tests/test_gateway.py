@@ -124,3 +124,64 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(self.client.post(path, headers=self.headers(role)).status_code, 403)
         with self.db.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT count(*) FROM gateway_calls")).scalar_one(), 0)
+
+    def test_quarantine_checkpoint_and_recovery(self):
+        from guardian import get_state, recover, verify
+        self.call("email", "email.read", "demo-inbox")
+        run = self.client.post("/workflows/email-flagged-attachment", headers=self.headers("email")).json()
+        denied = self.call("email", "email.read", "demo-inbox").json()
+        self.assertEqual((denied["reason"], denied["tool_executions"]), ("Agent quarantined", 0))
+        self.assertEqual(self.call("finance", "finance.summary").json()["tool_executions"], 1)
+        with self.db.begin() as conn:
+            state = get_state(conn)
+            email = next(agent for agent in state["agents"] if agent["id"] == "email")
+            self.assertEqual(email["status"], "quarantined")
+            self.assertEqual(email["context"]["last_resource"], "demo-flagged-invoice")
+            self.assertEqual(email["checkpoint"]["last_resource"], "demo-inbox")
+            incident = state["incidents"][0]
+            self.assertEqual(incident["call_id"], run["steps"][2]["id"])
+            self.assertGreaterEqual(incident["containment_ms"], 0)
+            linked = [event for event in state["events"] if event["action"] == "trace"]
+            self.assertEqual(linked[0]["source_call_id"], run["steps"][1]["id"])
+            self.assertTrue(verify(conn)["valid"])
+            self.assertEqual(recover(conn, "email")["context"], email["checkpoint"])
+            self.assertEqual(get_state(conn)["incidents"][0]["status"], "resolved")
+            self.assertTrue(verify(conn)["valid"])
+        self.assertEqual(self.call("email", "email.read", "demo-inbox").json()["tool_executions"], 1)
+
+    def test_corrupt_checkpoint_and_ledger_fail_closed(self):
+        from fastapi import HTTPException
+        from database import runtime
+        from guardian import recover, verify
+        self.client.post("/workflows/email-flagged-attachment", headers=self.headers("email"))
+        with self.db.begin() as conn:
+            conn.execute(runtime.update().where(runtime.c.id == "email").values(checkpoint={}))
+            with self.assertRaises(HTTPException) as denied:
+                recover(conn, "email")
+            self.assertEqual(denied.exception.status_code, 409)
+            conn.execute(text("DELETE FROM guardian_ledger WHERE id=(SELECT MAX(id) FROM guardian_ledger)"))
+            self.assertFalse(verify(conn)["valid"])
+        self.assertEqual(self.call("email", "email.read", "demo-inbox").json()["tool_executions"], 0)
+
+    def test_stages_and_receipt_attestation(self):
+        from database import receipts
+        from guardian import get_state, verify
+        key = self.call("finance", "finance.export").json()["id"]
+        self.review(key)
+        with self.db.begin() as conn:
+            stages = [row["service"] for row in get_state(conn)["events"] if row["call_id"] == key]
+            self.assertEqual(stages[:4], ["sentinel", "analyzer", "policy", "evidence"])
+            self.assertTrue(verify(conn)["valid"])
+            conn.execute(receipts.update().where(receipts.c.call_id == key).values(result={"changed": True}))
+            self.assertFalse(verify(conn)["valid"])
+
+    def test_decision_tamper_and_resource_drift(self):
+        from database import calls
+        from guardian import get_state, verify
+        key = self.call("database", "database.count", "private-ledger").json()["id"]
+        with self.db.begin() as conn:
+            assessment = next(e for e in get_state(conn)["events"] if e["service"] == "analyzer")
+            self.assertEqual((assessment["category"], assessment["severity"]), ("resource_drift", "medium"))
+            self.assertGreater(assessment["risk_score"], 0)
+            conn.execute(calls.update().where(calls.c.id == key).values(reason="Changed"))
+            self.assertFalse(verify(conn)["valid"])

@@ -3,3 +3,7 @@ __pycache__/
 *.db
 *.db-*
 .env
+node_modules/
+.next/
+frontend/out/
+*.tsbuildinfo

@@ -62,7 +62,8 @@ def run_workflow(task: Workflow, identity: Identity):
     steps = []
 
     def request(action, resource):
-        record = submit_call(ToolCall(action=action, resource=resource), identity)
+        record = submit_call(ToolCall(action=action, resource=resource), identity,
+                             source_call_id=steps[-1]["id"] if steps else None)
         steps.append(record)
         return record
 

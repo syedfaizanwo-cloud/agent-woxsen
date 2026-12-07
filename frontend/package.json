@@ -1,0 +1,1 @@
+{"name":"agentlock-console","private":true,"scripts":{"build":"next build"},"dependencies":{"next":"15.5.29","react":"19.2.7","react-dom":"19.2.7","lucide-react":"0.468.0"},"devDependencies":{"typescript":"5.9.3","@types/react":"19.2.2","@types/node":"22.10.0"}}
