@@ -1,4 +1,5 @@
 """Start a private localhost console. The URL fragment transfers the ephemeral credential."""
+import errno
 import os
 from pathlib import Path
 import secrets
@@ -20,8 +21,6 @@ def main():
     for name in ("email","finance","database","operator"):
         os.environ["AGENTLOCK_" + name.upper() + "_TOKEN"] = secrets.token_urlsafe(40)
     command.upgrade(Config("alembic.ini"), "head")
-    base = "http://127.0.0.1:8000"
-    url = base + "/#session=" + os.environ["AGENTLOCK_OPERATOR_TOKEN"]
     web = folder.parent / "frontend"
     if (web / "console.zip").is_file():
         with zipfile.ZipFile(web / "console.zip") as bundle:
@@ -31,7 +30,14 @@ def main():
     # Hold the socket before opening a tab so an unrelated process on this port
     # can never receive the one-time launch URL.
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 8000))
+        try:
+            listener.bind(("127.0.0.1", 8000))
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) != 10048:
+                raise
+            listener.bind(("127.0.0.1", 0))
+        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        url = base + "/#session=" + os.environ["AGENTLOCK_OPERATOR_TOKEN"]
         listener.listen(128)
         serve(listener, base, url)
 
