@@ -25,5 +25,6 @@ An Email Agent processes a mock invoice attachment and proposes a finance export
 ## Milestone record
 - Phase 1: repository inspected; fresh branch and proposed structure prepared. Windows prerequisite check and architecture confirmation pending.
 - Phase 2 complete: tested SQLite migration, persistent agent registry and readiness API. See [backend setup](backend/README.md).
-- Phases 3–14: pending per master prompt.
+- Phase 3 complete: authenticated gateway, deterministic role and resource checks, one-time operator review and mock tool receipts. See the [gateway walkthrough](backend/README.md).
+- Phases 4–14: pending per master prompt.
 - Model status: architecture, base model, adapter compatibility, training labels and inference quality unverified. Load the model only after asset inspection. Dataset and adapter files stay outside the public repository.

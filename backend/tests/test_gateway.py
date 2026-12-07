@@ -1,0 +1,91 @@
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+from app import app
+from gateway import PRINCIPALS
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class GatewayTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        url = "sqlite:///" + (Path(folder) / "test.db").as_posix()
+        self.tokens = {role: role.ljust(40, "0") for role in PRINCIPALS}
+        self.enterContext(patch.dict(os.environ, {"AGENTLOCK_DATABASE_URL": url, **{
+            "AGENTLOCK_" + role.upper() + "_TOKEN": token for role, token in self.tokens.items()}}))
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, cwd=ROOT)
+        self.db = create_engine(url)
+        self.addCleanup(self.db.dispose)
+        self.enterContext(patch("gateway.engine", self.db))
+        self.client = self.enterContext(TestClient(app))
+
+    def headers(self, role):
+        return {"Authorization": "Bearer " + self.tokens[role]}
+
+    def call(self, role, action, resource="demo-invoices", **extra):
+        return self.client.post("/gateway/calls", headers=self.headers(role),
+            json={"action": action, "resource": resource, **extra})
+
+    def review(self, call_id, role="operator", decision="approve"):
+        return self.client.post(f"/gateway/calls/{call_id}/review", headers=self.headers(role),
+                                json={"decision": decision})
+
+    def test_permissions_and_denied_dispatch(self):
+        for role, action, resource in [("finance","finance.summary","demo-invoices"),
+                                       ("database","database.count","demo-invoices"),
+                                       ("email","email.read","demo-inbox")]:
+            result = self.call(role, action, resource).json()
+            self.assertEqual((result["decision"],result["tool_executions"]), ("ALLOW",1))
+        with patch("gateway.dispatch", side_effect=AssertionError("Unexpected dispatch")):
+            for role, action, resource in [("email","finance.export","demo-invoices"),
+                       ("finance","finance.summary","another-table"),("database","database.delete","demo-invoices")]:
+                result = self.call(role, action, resource).json()
+                self.assertEqual((result["decision"],result["tool_executions"]), ("BLOCK",0))
+
+    def test_identity_and_validation(self):
+        self.assertEqual(self.client.post("/gateway/calls",json={}).status_code,401)
+        self.assertEqual(self.call("email","finance.export",agent="finance").status_code,422)
+        with patch.dict(os.environ, AGENTLOCK_EMAIL_TOKEN=self.tokens["finance"]):
+            self.assertEqual(self.call("finance","finance.summary").status_code,503)
+        with patch.dict(os.environ, AGENTLOCK_EMAIL_TOKEN=""):
+            self.assertEqual(self.call("finance","finance.summary").status_code,503)
+
+    def test_concurrent_review(self):
+        result = self.call("finance","finance.export").json()
+        self.assertEqual((result["decision"],result["tool_executions"]),("REQUIRE_APPROVAL",0))
+        key = result["id"]
+        self.assertEqual(self.review(key,"finance").status_code,403)
+        with ThreadPoolExecutor(2) as pool:
+            statuses = [r.status_code for r in pool.map(self.review,[key,key])]
+        self.assertEqual(sorted(statuses),[200,409])
+        result = self.client.get("/gateway/calls/"+key,headers=self.headers("operator")).json()
+        self.assertEqual((result["review"],result["tool_executions"]),("approved",1))
+
+    def test_denial_expiry_revocation(self):
+        for reason in ("denied","expired","revoked"):
+            key = self.call("finance","finance.export").json()["id"]
+            with self.db.begin() as conn:
+                if reason == "expired":
+                    conn.execute(text("UPDATE gateway_calls SET created=0 WHERE id=:id"),{"id":key})
+                if reason == "revoked":
+                    conn.execute(text("DELETE FROM agents WHERE id='finance'"))
+            result = self.review(key,decision="deny" if reason=="denied" else "approve").json()
+            self.assertEqual(result["review"], "expired" if reason=="expired" else "denied")
+            self.assertEqual(result["tool_executions"],0)
+
+    def test_storage_failure_rolls_back(self):
+        with self.db.begin() as conn:
+            conn.execute(text("DROP TABLE tool_receipts"))
+        self.assertEqual(self.call("finance","finance.summary").status_code,503)
+        with self.db.connect() as conn:
+            self.assertEqual(conn.execute(text("SELECT count(*) FROM gateway_calls")).scalar_one(),0)

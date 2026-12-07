@@ -7,3 +7,24 @@ metadata = MetaData()
 agents = Table("agents", metadata,
                Column("id", String(24), primary_key=True),
                Column("name", String(80), nullable=False))
+
+from sqlalchemy import BigInteger, ForeignKey, JSON, text
+
+SCHEMA = "002_gateway"
+calls = Table("gateway_calls", metadata,
+              Column("id", String(36), primary_key=True),
+              Column("agent", String(24), nullable=False),
+              Column("action", String(80), nullable=False),
+              Column("resource", String(80), nullable=False),
+              Column("decision", String(20), nullable=False),
+              Column("reason", String(120), nullable=False),
+              Column("created", BigInteger, nullable=False),
+              Column("review", String(16)),
+              Column("reviewed_at", BigInteger))
+receipts = Table("tool_receipts", metadata,
+                 Column("call_id", ForeignKey("gateway_calls.id"), primary_key=True),
+                 Column("result", JSON, nullable=False))
+
+
+def schema_ready(connection):
+    return connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == [SCHEMA]

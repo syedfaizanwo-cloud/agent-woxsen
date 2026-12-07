@@ -1,13 +1,15 @@
+from fastapi.responses import JSONResponse
+from gateway import router
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from database import agents, engine
+from database import SCHEMA, agents, engine, schema_ready
 
 app = FastAPI(title="AgentLock 2.0")
 
 
 def require_schema(connection):
-    if connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all() != ["001_agents"]:
+    if not schema_ready(connection):
         raise HTTPException(503, "Database migration required")
 
 
@@ -19,7 +21,7 @@ def health():
             connection.execute(select(agents.c.id).limit(1))
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable or migration required") from None
-    return {"status": "ready", "schema": "001_agents"}
+    return {"status": "ready", "schema": SCHEMA}
 
 
 @app.get("/agents")
@@ -30,3 +32,11 @@ def registry():
             return [dict(row) for row in connection.execute(select(agents).order_by(agents.c.id)).mappings()]
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable or migration required") from None
+
+
+app.include_router(router)
+
+
+@app.exception_handler(SQLAlchemyError)
+async def unavailable(request, exc):
+    return JSONResponse(status_code=503, content={"detail": "Gateway storage unavailable"})
