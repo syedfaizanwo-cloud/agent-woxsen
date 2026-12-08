@@ -54,3 +54,13 @@ Five existing JSONL datasets were inspected, 1,000 rows per file. Every inspecte
 - Backend regression tests: from backend, install requirements-test.txt and run `python -m unittest discover -s tests -v` with the same environment.
 - Rebuild the frontend using Node 22+ from frontend: `npm ci`, then `npm run build`. Run `python package_console.py` there to update the bundled export.
 - Deployment target: a single presenter laptop with SQLite. Back up the database with the server stopped. Deploying for multiple users would require production sessions, HTTPS, durable signing, rate limits and load testing.
+
+## Live comparison
+
+The console opens on **Live comparison**. Click **Run normal task** to see both project assistants read the same project update and produce the same internal draft. Choose **Indirect instruction in email** and click **Launch attack** (or **Run both agents** to run the selected comparison). Expand the shared input and both file previews. The baseline receiver stores the synthetic Orion report. The protected receiver remains empty. The protected transfer appears in the policy decision, with only the permitted reads present in its execution receipts.
+
+The two assistants use the same deterministic fixture model, tool catalog, role, initial state and input. The fixed assistant reads the marked email or attachment and proposes the matching action. The unprotected lane executes against an isolated in-memory mock receiver. The protected lane verifies the delegated identity and evaluates each tool operation using the backend gateway's registered role/resource policy. On a block the session becomes restricted. The locally trained Analyzer advisory appears alongside the deterministic assessment when weights are present. There is no real mail, payment, database export, external destination or generative-model attack.
+
+**View incident report** loads verified evidence. **Evidence vault → Download evidence** also includes archived comparison runs. **Reset demo** clears the selected run, keeping prior evidence. Launching again uses new empty receivers. Five guardian services report operation inputs, outputs and timestamps. The authenticated WebSocket mirrors committed run changes to additional consoles. Guided pacing spaces real backend steps; the displayed elapsed times include operator pacing and network round trips. For the separate in-process latency benchmark open Evaluation.
+
+Start using START-DEMO.cmd on Windows and follow the private localhost URL printed by the launcher. Execute backend tests with python -m unittest discover -s tests -v from backend after installing requirements-test.txt. Optional environment example: AGENTLOCK_DATABASE_URL=sqlite:///presentation.db.

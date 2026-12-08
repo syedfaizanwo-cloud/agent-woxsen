@@ -59,7 +59,10 @@ def evaluate():
 @router.get("/evidence", dependencies=[Depends(operator)])
 def evidence():
     data = state()
-    return {"format":"agentlock-evidence-v1", "environment":"local-simulation",
+    from comparison import reports
+    with engine.begin() as conn:
+        comparisons = reports(conn)
+    return {"comparisons":comparisons,"format":"agentlock-evidence-v1", "environment":"local-simulation",
             **{k:data[k] for k in ("integrity","events","calls","incidents","agents")}}
 
 

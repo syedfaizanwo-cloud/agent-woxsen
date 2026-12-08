@@ -10,7 +10,7 @@ agents = Table("agents", metadata,
 
 from sqlalchemy import BigInteger, ForeignKey, JSON, text
 
-SCHEMA = "003_guardian"
+SCHEMA = "004_comparison"
 calls = Table("gateway_calls", metadata,
               Column("id", String(36), primary_key=True),
               Column("agent", String(24), nullable=False),

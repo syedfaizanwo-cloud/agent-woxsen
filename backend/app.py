@@ -47,6 +47,9 @@ from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from soc import router as soc_router
 
+from comparison import router as comparison_router, live_router
+app.include_router(live_router)
+app.include_router(comparison_router)
 app.include_router(soc_router)
 console_dir = Path(__file__).resolve().parents[1] / "frontend" / "out"
 if console_dir.is_dir():
