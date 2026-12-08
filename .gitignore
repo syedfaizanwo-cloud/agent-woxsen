@@ -7,3 +7,12 @@ node_modules/
 .next/
 frontend/out/
 *.tsbuildinfo
+
+# Store pilot inputs and outputs outside the checkout. Only bundled fixtures belong here.
+*.csv
+!pilot/example_cases.csv
+!pilot/example_labels.csv
+!pilot/case_template.csv
+!pilot/reviewer_template.csv
+invoice-evaluation*.json
+private-pilot/

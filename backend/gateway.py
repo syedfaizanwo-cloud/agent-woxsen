@@ -61,10 +61,12 @@ def decide(conn, identity, action, resource):
     return evaluate(registered, action, resource)
 
 
-def dispatch(conn, call_id, action, resource):
+def dispatch(conn, call_id, action, resource, *, invoice_case=None):
     # Each tool has only synthetic inputs. The receipt and the authorization commit together.
     invoices = [{"id": "INV-01", "amount_inr": 1250}, {"id": "INV-02", "amount_inr": 750}]
-    if resource == "demo-invoices-offline":
+    if invoice_case is not None:
+        result = invoice_case.receipt(action)
+    elif resource == "demo-invoices-offline":
         result = {"availability": "simulated outage"}
     elif action == "database.aggregate":
         ledger_amounts = (1250, 800) if resource == "demo-ledger-adjusted" else (1250, 750)
@@ -104,7 +106,7 @@ def submit_call(body: ToolCall, identity: str, source_call_id=None):
         return process_call(conn, body, identity, source_call_id)
 
 
-def process_call(conn, body: ToolCall, identity: str, source_call_id=None):
+def process_call(conn, body: ToolCall, identity: str, source_call_id=None, *, invoice_case=None):
     started = time.monotonic_ns()
     check_schema(conn)
     guardian.lock(conn)
@@ -122,7 +124,10 @@ def process_call(conn, body: ToolCall, identity: str, source_call_id=None):
     assessment = guardian.assess(conn, identity, body, call_id, source_call_id, isolated)
     guardian.event(conn, identity, "policy", decision.lower(), reason, call_id, **assessment)
     if decision == "ALLOW":
-        dispatch(conn, call_id, body.action, body.resource)
+        if invoice_case is None:
+            dispatch(conn, call_id, body.action, body.resource)
+        else:
+            dispatch(conn, call_id, body.action, body.resource, invoice_case=invoice_case)
         guardian.completed(conn, snapshot(conn, call_id), trusted=body.resource not in
                            ("demo-flagged-inbox", "demo-flagged-invoice"))
     elif (not isolated and decision == "BLOCK" and source_call_id and

@@ -1,0 +1,10 @@
+case_id,label,reason
+C0001,valid,Both totals and database count agree
+C0002,discrepancy,Database differs by one paise
+C0003,valid,Both sources explicitly empty
+C0004,insufficient evidence,Finance unavailable
+C0005,discrepancy,Database has one record instead of two
+C0006,discrepancy,Claim exceeds both totals
+C0007,valid,One zero-valued record exists
+C0008,insufficient evidence,Database unavailable
+C0009,discrepancy,Opposite one-paise line changes cancel in the aggregate

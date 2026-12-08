@@ -66,18 +66,24 @@ router=APIRouter(prefix="/soc/planner",dependencies=[Depends(operator)])
 
 @router.post("/review")
 def review(goal:ReviewGoal):
+    return reconcile(goal)
+
+
+def reconcile(goal, invoice_case=None, connection=None):
+    from contextlib import nullcontext
     trace = []
     facts = {}
     evidence = {}
-    remaining = list(SKILLS)
+    total_field = "total_paise" if invoice_case is not None else "total_inr"
+    remaining = [Skill(s.agent,s.tool,s.cost,frozenset(total_field if k=="total_inr" else k for k in s.supplies)) for s in SKILLS]
     spent = 0
-    required = REQUIRED
+    required = frozenset({"count",total_field})
     if goal.assurance == "dual_control":
-        required = REQUIRED | {"finance.total_inr", "database.total_inr"}
+        required = required | {"finance."+total_field, "database."+total_field}
     run_id = str(uuid4())
     status = "insufficient_evidence"
     reason = "Available sources could not supply all required evidence."
-    with gateway.engine.begin() as conn:
+    with (nullcontext(connection) if connection is not None else gateway.engine.begin()) as conn:
         gateway.check_schema(conn)
         guardian.lock(conn)
         while required - evidence.keys():
@@ -95,7 +101,7 @@ def review(goal:ReviewGoal):
             if goal.source == "ledger_disagreement" and skill.tool == "database.aggregate":
                 resource = "demo-ledger-adjusted"
             started = perf_counter()
-            result = gateway.process_call(conn, gateway.ToolCall(action=skill.tool, resource=resource), skill.agent)
+            result = gateway.process_call(conn, gateway.ToolCall(action=skill.tool, resource=resource), skill.agent, invoice_case=invoice_case)
             spent += skill.cost
             output = result["result"] or {}
             observed = {k: output[k] for k in skill.supplies if type(output.get(k)) is int and output[k] >= 0}
@@ -119,12 +125,12 @@ def review(goal:ReviewGoal):
                 reason = "Finance and Database disagree on the total."
                 break
         else:
-            matched = (facts["total_inr"],facts["count"]) == (goal.claimed_total,goal.claimed_count)
+            matched = (facts[total_field],facts["count"]) == (goal.claimed_total,goal.claimed_count)
             status = "matched" if matched else "needs_human_review"
             reason = "All required evidence supports the claim." if matched else "Observed records differ from the claim."
         report = dict(run_id=run_id,status=status,reason=reason,facts=facts,steps=trace,
                       missing=sorted(required-evidence.keys()),spent=spent,budget=goal.budget,
                       source_evidence={k:v for k,v in evidence.items() if "." in k})
-        guardian.event(conn,"operator","planner",status,"Read-only synthetic invoice reconciliation",
-                       goal=goal.model_dump(),trace=trace,**{k:v for k,v in report.items() if k not in {"steps","status"}})
+        guardian.event(conn,"operator","planner",status,"Read-only invoice reconciliation",
+                       goal=(goal.model_dump() if invoice_case is None else dict(case_id=invoice_case.case_id,unit="INR paise",assurance=goal.assurance,budget=goal.budget)),trace=trace,**{k:v for k,v in report.items() if k not in {"steps","status"}})
     return report

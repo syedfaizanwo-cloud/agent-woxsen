@@ -50,6 +50,8 @@ from soc import router as soc_router
 from comparison import router as comparison_router, live_router
 from planner import router as planner_router
 app.include_router(planner_router)
+from invoice_pilot import router as invoice_pilot_router
+app.include_router(invoice_pilot_router)
 app.include_router(live_router)
 app.include_router(comparison_router)
 app.include_router(soc_router)
