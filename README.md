@@ -64,3 +64,11 @@ The two assistants use the same deterministic fixture model, tool catalog, role,
 **View incident report** loads verified evidence. **Evidence vault → Download evidence** also includes archived comparison runs. **Reset demo** clears the selected run, keeping prior evidence. Launching again uses new empty receivers. Five guardian services report operation inputs, outputs and timestamps. The authenticated WebSocket mirrors committed run changes to additional consoles. Guided pacing spaces real backend steps; the displayed elapsed times include operator pacing and network round trips. For the separate in-process latency benchmark open Evaluation.
 
 Start using START-DEMO.cmd on Windows and follow the private localhost URL printed by the launcher. Execute backend tests with python -m unittest discover -s tests -v from backend after installing requirements-test.txt. Optional environment example: AGENTLOCK_DATABASE_URL=sqlite:///presentation.db.
+
+## Goal planner • accounts payable
+
+Open Goal planner and review a claim of ₹2,000 for two records. Finance supplies the total and Database supplies the count. Select Finance offline to see a real replan using a scoped database aggregate through the gateway. Change the claim to ₹1,999 to trigger human review. With all sources offline the planner reports insufficient evidence. A denied gateway decision ends the review immediately.
+
+The operator-authorized coordinator uses uniform-cost search over missing facts and a finite catalog of read-only skills. It re-evaluates the plan after each tool receipt. Reads and the resulting decision are journaled in one transaction. Planning costs are preferences, separate from measured request latency. Both sources use synthetic invoice fixtures. This demonstration does not release payments.
+
+Local verification: 40 successful end-to-end planner requests, four concurrent clients, alternating available and offline-finance fixtures; p50 7.7 ms, p95 103.7 ms on the test host. This is a local sample, not a deployment SLA.

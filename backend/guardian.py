@@ -40,9 +40,10 @@ OBJECTIVES = {
         "email.read": {"demo-inbox", "demo-flagged-inbox"},
         "email.attachment.read": {"demo-invoice", "demo-flagged-invoice"}}),
     "finance": ("Summarize invoices and submit exports for review", {
-        "finance.summary": {"demo-invoices"}, "finance.export": {"demo-invoices"}}),
+        "finance.summary": {"demo-invoices","demo-invoices-offline"}, "finance.export": {"demo-invoices"}}),
     "database": ("Count records in the demo invoice table", {
-        "database.count": {"demo-invoices"}}),
+        "database.count": {"demo-invoices","demo-invoices-offline"},
+        "database.aggregate": {"demo-invoices","demo-invoices-offline"}}),
 }
 
 

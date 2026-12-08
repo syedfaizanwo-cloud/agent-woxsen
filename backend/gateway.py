@@ -64,7 +64,11 @@ def decide(conn, identity, action, resource):
 def dispatch(conn, call_id, action, resource):
     # Each tool has only synthetic inputs. The receipt and the authorization commit together.
     invoices = [{"id": "INV-01", "amount_inr": 1250}, {"id": "INV-02", "amount_inr": 750}]
-    if action == "finance.summary":
+    if resource == "demo-invoices-offline":
+        result = {"availability": "simulated outage"}
+    elif action == "database.aggregate":
+        result = {"count":len(invoices), "total_inr":sum(row["amount_inr"] for row in invoices)}
+    elif action == "finance.summary":
         result = {"total_inr": sum(row["amount_inr"] for row in invoices)}
     elif action == "finance.export":
         result = {"invoices": invoices}

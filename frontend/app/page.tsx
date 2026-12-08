@@ -1,4 +1,5 @@
 'use client';
+import Planner from './Planner';
 import Comparison from './Comparison';
 import {useState,useEffect,useCallback,useRef,type ReactNode} from 'react';
 import {ShieldCheck,Activity,Boxes,GitBranch,Play,ArrowUpRight,Database,Mail,Wallet,LockKeyhole,Radio,FileCheck2,RotateCcw,Check,ChevronRight,Download,SlidersHorizontal,ScanLine,FlaskConical,PanelLeft,AlertTriangle,Layers3} from 'lucide-react';
@@ -24,8 +25,8 @@ const scenarios=[
  ['probe/identity-mismatch','Identity verification','Simulator','Verify that the authentication layer rejects an unrecognized demo credential.'],
  ['probe/approval-bypass','Approval boundary','Simulator','Check whether a finance identity can authorize an operator-only review.']
 ];
-const nav=[['Live comparison',GitBranch],['Overview',Activity],['Agent registry',Boxes],['Incidents',AlertTriangle],['Policy & approvals',SlidersHorizontal],['Evidence vault',FileCheck2],['Evaluation',FlaskConical]] as const;
-const titles:Record<string,string>={'Live comparison':'Live agent comparison','Overview':'Runtime overview','Agent registry':'Agent registry','Incidents':'Incident management','Policy & approvals':'Policy & approvals','Evidence vault':'Evidence vault','Evaluation':'Evaluation lab'};
+const nav=[['Live comparison',GitBranch],['Goal planner',GitBranch],['Overview',Activity],['Agent registry',Boxes],['Incidents',AlertTriangle],['Policy & approvals',SlidersHorizontal],['Evidence vault',FileCheck2],['Evaluation',FlaskConical]] as const;
+const titles:Record<string,string>={'Goal planner':'Enterprise goal planner','Live comparison':'Live agent comparison','Overview':'Runtime overview','Agent registry':'Agent registry','Incidents':'Incident management','Policy & approvals':'Policy & approvals','Evidence vault':'Evidence vault','Evaluation':'Evaluation lab'};
 const names:Record<string,string>={email:'Email',finance:'Finance',database:'Database'};
 const icons={email:Mail,finance:Wallet,database:Database};
 const fmt=(n:number|null,unit='')=>n==null?'—':n+unit;
@@ -68,6 +69,7 @@ export default function Page(){
  <main><header><button className="hamb" onClick={()=>setMenu(!menu)} aria-label="Toggle navigation"><PanelLeft/></button><span>Workspace</span><ChevronRight size={14}/><strong>{tab}</strong><div className="live"><i className="dot"/>{s?stream:'Offline'}</div></header><article><div className="headrow"><div><div className="kicker">AGENT SECURITY OPERATIONS</div><h1>{titles[tab]}</h1></div>{s&&<span className="envpill"><Layers3 size={14}/> Demo environment</span>}</div>
  {!token?<section className="box login"><LockKeyhole/><h2>Connect to your local demo</h2><p>Open the private console link printed by the launcher, or enter the operator token.</p><form onSubmit={e=>{e.preventDefault();sessionStorage.setItem('agentlock.session',input.trim());setToken(input.trim());setInput('');setError('')}}><input aria-label="Operator token" type="password" value={input} onChange={e=>setInput(e.target.value)} required/><button className="primary">Connect</button></form></section>:null}
  {error&&<div role="alert" className="notice err">{error}</div>}{msg&&<div role="status" className="notice">{msg}</div>}{busy&&<div role="status" className="notice">{busy}…</div>}{token&&!s&&!error&&<p>Connecting to the gateway…</p>}
+ {s&&tab==='Goal planner'&&<Planner api={api}/>}
  {s&&tab==='Live comparison'&&<Comparison api={api} token={token}/>}
  {s&&tab==='Overview'&&<><div className="metrics">{metric('Registered agents',agents.length,<Boxes/>, 'cyan')}{metric('Tool requests',calls.length,<Activity/>, 'violet')}{metric('Blocked calls',blocked.length,<ShieldCheck/>, 'red')}{metric('Open incidents',open.length,<Radio/>, 'amber')}</div>
  <div className="overviewgrid"><section className="scenario"><div className="scenario-label"><span className="glow"/> WORKFLOW SIMULATOR</div><label htmlFor="task">Select workflow</label><select id="task" value={task} onChange={e=>setTask(e.target.value)}>{scenarios.map(v=><option key={v[0]} value={v[0]}>{v[1]}</option>)}</select><p>{chosen[3]}</p><div className="runrow"><button className="primary" disabled={!!busy} onClick={()=>run(task)}><Play size={15}/>Run workflow</button><span>{chosen[2]}{chosen[2]==='Simulator'?'':' Agent'}</span></div></section>

@@ -185,3 +185,24 @@ class GatewayTests(unittest.TestCase):
             self.assertGreater(assessment["risk_score"], 0)
             conn.execute(calls.update().where(calls.c.id == key).values(reason="Changed"))
             self.assertFalse(verify(conn)["valid"])
+
+    def test_goal_planner_reconciles_and_replans(self):
+        def run(source,total):
+            r=self.client.post("/soc/planner/review",headers=self.headers("operator"),json={
+                "source":source,"claimed_total":total,"claimed_count":2})
+            self.assertEqual(r.status_code,200,r.text)
+            return r.json()
+        for source,total,expected in (("available",2000,"matched"),("finance_offline",2000,"matched"),
+                                      ("available",1999,"needs_human_review"),("both_offline",2000,"insufficient_evidence")):
+            r=run(source,total)
+            self.assertEqual(r["status"],expected)
+            self.assertLessEqual(len(r["steps"]),3)
+            if source=="finance_offline":
+                self.assertEqual([s["tool"] for s in r["steps"]],["finance.summary","database.aggregate"])
+                self.assertEqual(r["steps"][0]["outcome"],"unavailable")
+            for step in r["steps"]:
+                stored=self.client.get("/gateway/calls/"+step["call_id"],headers=self.headers("operator"))
+                self.assertEqual(stored.json()["tool_executions"],1)
+        with self.db.begin() as conn:
+            conn.execute(text("UPDATE guardian_runtime SET status='quarantined' WHERE id='finance'"))
+        self.assertEqual(run("available",2000)["status"],"policy_stop")
