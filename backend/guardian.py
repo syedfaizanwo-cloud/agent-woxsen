@@ -43,7 +43,7 @@ OBJECTIVES = {
         "finance.summary": {"demo-invoices","demo-invoices-offline"}, "finance.export": {"demo-invoices"}}),
     "database": ("Count records in the demo invoice table", {
         "database.count": {"demo-invoices","demo-invoices-offline"},
-        "database.aggregate": {"demo-invoices","demo-invoices-offline"}}),
+        "database.aggregate": {"demo-ledger-adjusted","demo-invoices","demo-invoices-offline"}}),
 }
 
 

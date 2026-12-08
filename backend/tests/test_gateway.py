@@ -206,3 +206,50 @@ class GatewayTests(unittest.TestCase):
         with self.db.begin() as conn:
             conn.execute(text("UPDATE guardian_runtime SET status='quarantined' WHERE id='finance'"))
         self.assertEqual(run("available",2000)["status"],"policy_stop")
+
+    def test_planner_evidence_budget_and_conflicts(self):
+        for source, assurance, budget, status, spent in (
+            ("available", "standard", 2, "matched", 2),
+            ("available", "standard", 1, "budget_exhausted", 0),
+            ("available", "dual_control", 4, "budget_exhausted", 0),
+            ("available", "dual_control", 5, "matched", 5),
+            ("ledger_disagreement", "dual_control", 5, "needs_human_review", 5),
+            ("ledger_disagreement", "standard", 2, "matched", 2),
+            ("finance_offline", "standard", 4, "budget_exhausted", 1),
+            ("finance_offline", "standard", 5, "matched", 5),
+            ("finance_offline", "dual_control", 10, "insufficient_evidence", 1),
+        ):
+            with self.subTest(source=source, assurance=assurance, budget=budget):
+                reply = self.client.post("/soc/planner/review", headers=self.headers("operator"),
+                    json=dict(source=source, assurance=assurance, budget=budget, claimed_total=2000, claimed_count=2))
+                self.assertEqual(reply.status_code, 200, reply.text)
+                run = reply.json()
+                self.assertEqual((run["status"], run["spent"]), (status, spent))
+                self.assertEqual(sum(s["cost"] for s in run["steps"]), spent)
+                if assurance == "dual_control" and source == "ledger_disagreement":
+                    self.assertEqual(run["source_evidence"]["finance.total_inr"], 2000)
+                    self.assertEqual(run["source_evidence"]["database.total_inr"], 2050)
+        from guardian import verify
+        with self.db.connect() as conn:
+            self.assertTrue(verify(conn)["valid"])
+
+    def test_planner_optimality_against_exhaustive_subsets(self):
+        from itertools import combinations
+        from planner import SKILLS, REQUIRED, cheapest_plan
+        def subsets(items):
+            return [s for n in range(len(items)+1) for s in combinations(items,n)]
+        def covers(skill):
+            return skill.supplies | {skill.agent + "." + field for field in skill.supplies}
+        for used in subsets(SKILLS):
+            remaining = [skill for skill in SKILLS if skill not in used]
+            for successful in subsets(used):
+                known = set().union(*(covers(s) for s in successful))
+                for required in (REQUIRED, REQUIRED | {"finance.total_inr","database.total_inr"}):
+                    choices = [sum(s.cost for s in group) for group in subsets(remaining)
+                               if required <= known.union(*(covers(s) for s in group))]
+                    plan = cheapest_plan(known,remaining,required)
+                    if choices:
+                        self.assertTrue(required <= known.union(*(covers(s) for s in plan)))
+                        self.assertEqual(sum(s.cost for s in plan),min(choices))
+                    else:
+                        self.assertEqual(plan, ())

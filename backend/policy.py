@@ -1,5 +1,6 @@
 """Phase 3 allowlist. A decision binds the principal, action and exact resource."""
 RULES = {
+    ("database", "database.aggregate", "demo-ledger-adjusted"): "ALLOW",
     ("finance", "finance.summary", "demo-invoices-offline"): "ALLOW",
     ("database", "database.count", "demo-invoices-offline"): "ALLOW",
     ("database", "database.aggregate", "demo-invoices"): "ALLOW",

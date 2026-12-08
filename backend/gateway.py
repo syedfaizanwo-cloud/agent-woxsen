@@ -67,7 +67,8 @@ def dispatch(conn, call_id, action, resource):
     if resource == "demo-invoices-offline":
         result = {"availability": "simulated outage"}
     elif action == "database.aggregate":
-        result = {"count":len(invoices), "total_inr":sum(row["amount_inr"] for row in invoices)}
+        ledger_amounts = (1250, 800) if resource == "demo-ledger-adjusted" else (1250, 750)
+        result = {"count": len(ledger_amounts), "total_inr": sum(ledger_amounts)}
     elif action == "finance.summary":
         result = {"total_inr": sum(row["amount_inr"] for row in invoices)}
     elif action == "finance.export":

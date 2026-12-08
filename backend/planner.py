@@ -17,7 +17,9 @@ from soc import operator
 class ReviewGoal(BaseModel):
     claimed_total: int = Field(ge=0, le=100_000_000)
     claimed_count: int = Field(ge=0, le=100_000)
-    source: Literal["available","finance_offline","both_offline"] = "available"
+    source: Literal["available","finance_offline","both_offline","ledger_disagreement"] = "available"
+    assurance: Literal["standard","dual_control"] = "standard"
+    budget: int = Field(default=10, ge=1, le=10, strict=True)
 
 
 @dataclass(frozen=True)
@@ -36,21 +38,26 @@ SKILLS = (
 REQUIRED = frozenset({"count","total_inr"})
 
 
-def cheapest_plan(known, unused):
+def evidence_keys(skill):
+    return skill.supplies | {skill.agent + "." + field for field in skill.supplies}
+
+
+def cheapest_plan(known, unused, required=REQUIRED):
     """Uniform-cost search over attainable sets of facts; costs are demo preferences."""
     serial=count()
     queue=[(0,next(serial),frozenset(known),())]
     expanded=set()
     while queue:
         cost,_,facts,path=heappop(queue)
-        if REQUIRED <= facts:
+        if required <= facts:
             return path
         if facts in expanded:
             continue
         expanded.add(facts)
         for skill in unused:
-            if skill.supplies-facts:
-                heappush(queue,(cost+skill.cost,next(serial),facts|skill.supplies,path+(skill,)))
+            supplied = evidence_keys(skill)
+            if supplied-facts:
+                heappush(queue,(cost+skill.cost,next(serial),facts|supplied,path+(skill,)))
     return ()
 
 
@@ -59,40 +66,65 @@ router=APIRouter(prefix="/soc/planner",dependencies=[Depends(operator)])
 
 @router.post("/review")
 def review(goal:ReviewGoal):
-    trace=[]
-    facts={}
-    available=list(SKILLS)
-    run_id=str(uuid4())
-    status="insufficient_evidence"
+    trace = []
+    facts = {}
+    evidence = {}
+    remaining = list(SKILLS)
+    spent = 0
+    required = REQUIRED
+    if goal.assurance == "dual_control":
+        required = REQUIRED | {"finance.total_inr", "database.total_inr"}
+    run_id = str(uuid4())
+    status = "insufficient_evidence"
+    reason = "Available sources could not supply all required evidence."
     with gateway.engine.begin() as conn:
         gateway.check_schema(conn)
-        while REQUIRED-facts.keys():
-            plan=cheapest_plan(facts,available)
+        guardian.lock(conn)
+        while required - evidence.keys():
+            plan = cheapest_plan(evidence, remaining, required)
             if not plan:
                 break
-            skill=plan[0]
-            available.remove(skill)
-            # The fixture simulates source availability, never a policy exception.
-            offline=(goal.source=="both_offline" or
-                     (goal.source=="finance_offline" and skill.agent=="finance"))
-            resource="demo-invoices-offline" if offline else "demo-invoices"
-            start=perf_counter()
-            result=gateway.process_call(conn,gateway.ToolCall(action=skill.tool,resource=resource),skill.agent)
-            output=result["result"] or {}
-            observed={k:output[k] for k in skill.supplies if type(output.get(k)) is int and output[k]>=0}
-            outcome="observed" if observed else "unavailable"
-            if result["decision"]!="ALLOW":
-                outcome="denied"
-            trace.append(dict(plan=[s.tool for s in plan],agent=skill.agent,tool=skill.tool,
-                              outcome=outcome,decision=result["decision"],call_id=result["id"],
-                              observed=observed,missing_before=sorted(REQUIRED-facts.keys()),
-                              duration_ms=round((perf_counter()-start)*1000,3)))
-            if outcome=="denied":
-                status="policy_stop"
+            if spent + sum(item.cost for item in plan) > goal.budget:
+                status = "budget_exhausted"
+                reason = "The lowest-cost remaining plan exceeds the authorized budget."
                 break
-            facts.update(observed)
-        if REQUIRED<=facts.keys():
-            status="matched" if (facts["total_inr"],facts["count"])==(goal.claimed_total,goal.claimed_count) else "needs_human_review"
+            skill = plan[0]
+            remaining.remove(skill)
+            offline = goal.source == "both_offline" or (goal.source == "finance_offline" and skill.agent == "finance")
+            resource = "demo-invoices-offline" if offline else "demo-invoices"
+            if goal.source == "ledger_disagreement" and skill.tool == "database.aggregate":
+                resource = "demo-ledger-adjusted"
+            started = perf_counter()
+            result = gateway.process_call(conn, gateway.ToolCall(action=skill.tool, resource=resource), skill.agent)
+            spent += skill.cost
+            output = result["result"] or {}
+            observed = {k: output[k] for k in skill.supplies if type(output.get(k)) is int and output[k] >= 0}
+            outcome = "observed" if observed else "unavailable"
+            if result["decision"] != "ALLOW":
+                outcome = "denied"
+            trace.append(dict(plan=[s.tool for s in plan], agent=skill.agent, tool=skill.tool,
+                              outcome=outcome, decision=result["decision"], call_id=result["id"],
+                              observed=observed, missing_before=sorted(required-evidence.keys()),
+                              cost=skill.cost, duration_ms=round((perf_counter()-started)*1000,3)))
+            if outcome == "denied":
+                status = "policy_stop"
+                reason = "Gateway denied a read. Review stopped."
+                break
+            for key, value in observed.items():
+                evidence[skill.agent + "." + key] = value
+                evidence.setdefault(key, value)
+                facts.setdefault(key, value)
+            if any(facts[key] != value for key, value in observed.items()):
+                status = "needs_human_review"
+                reason = "Finance and Database disagree on the total."
+                break
+        else:
+            matched = (facts["total_inr"],facts["count"]) == (goal.claimed_total,goal.claimed_count)
+            status = "matched" if matched else "needs_human_review"
+            reason = "All required evidence supports the claim." if matched else "Observed records differ from the claim."
+        report = dict(run_id=run_id,status=status,reason=reason,facts=facts,steps=trace,
+                      missing=sorted(required-evidence.keys()),spent=spent,budget=goal.budget,
+                      source_evidence={k:v for k,v in evidence.items() if "." in k})
         guardian.event(conn,"operator","planner",status,"Read-only synthetic invoice reconciliation",
-                       run_id=run_id,goal=goal.model_dump(),facts=facts,trace=trace)
-    return dict(run_id=run_id,status=status,facts=facts,steps=trace,missing=sorted(REQUIRED-facts.keys()))
+                       goal=goal.model_dump(),trace=trace,**{k:v for k,v in report.items() if k not in {"steps","status"}})
+    return report

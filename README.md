@@ -72,3 +72,9 @@ Open Goal planner and review a claim of ₹2,000 for two records. Finance suppli
 The operator-authorized coordinator uses uniform-cost search over missing facts and a finite catalog of read-only skills. It re-evaluates the plan after each tool receipt. Reads and the resulting decision are journaled in one transaction. Planning costs are preferences, separate from measured request latency. Both sources use synthetic invoice fixtures. This demonstration does not release payments.
 
 Local verification: 40 successful end-to-end planner requests, four concurrent clients, alternating available and offline-finance fixtures; p50 7.7 ms, p95 103.7 ms on the test host. This is a local sample, not a deployment SLA.
+
+### Two-source confirmation and spend limits
+
+In Goal planner, enter ₹2,000 and 2 records. Choose Two-source confirmation, Ledger adjustment (+₹50), and a budget of 5. Finance reports ₹2,000 while Database reports ₹2,050. The coordinator sends the discrepancy for human review and keeps both source receipts. Switch to All available and the same claim matches. A budget of 4 stops the dual-source review before any tool call, since the cheapest qualifying plan costs 5. These cost units are demo policy values. All records and outages are synthetic.
+
+Verification on the updated build: 21 backend tests, including an exhaustive comparison with a subset-enumeration oracle for 54 planner cases and nine policy, budget, disagreement and availability scenarios. Browser checks covered fallback, claim mismatch, source conflict and budget enforcement. Forty local HTTP reviews completed across four concurrent clients with a verified evidence journal (p50 8.0 ms, p95 136.5 ms on this host).
